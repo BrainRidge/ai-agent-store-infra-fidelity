@@ -12,13 +12,13 @@ variable "common_tags" {
 variable "region" {
   description = "Defining the region for the resources to get deployed"
   type        = string
-  default     = "ca-central-1"
+  default     = "us-east-1"
 }
 
 variable "region_short_name" {
   description = "Defining the region short name for naming convention"
   type        = string
-  default     = "cc1"
+  default     = "ue"
 }
 
 variable "env" {
@@ -93,7 +93,7 @@ variable "repository_force_delete" {
 variable "vpc_cidr" {
   description = "CIDR block for the VPC"
   type        = string
-  default     = "10.156.0.0/24"
+  default     = "10.166.0.0/24"
 }
 
 variable "rds_snapshot_identifier" {

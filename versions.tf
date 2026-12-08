@@ -4,8 +4,8 @@ provider "aws" {
 
 terraform {
   backend "s3" {
-    bucket  = "ai-agent-store-infra-fidelity-tfstate-dev-cc1"
-    region  = "ca-central-1"
+    bucket  = "ai-agent-store-infra-fidelity-tfstate-dev-ue"
+    region  = "us-east-1"
     key     = "github-actions/terraform.tfstate"
     encrypt = true
   }
