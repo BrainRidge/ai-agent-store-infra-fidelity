@@ -177,11 +177,15 @@ resource "terraform_data" "run_api_migrations" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      TASK_ARN=$(aws ecs run-task --region ${var.region} --cluster ${module.ecs_cluster.arn} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}" --query 'tasks[0].taskArn' --output text)
-      aws ecs wait tasks-stopped --region ${var.region} --tasks "$TASK_ARN"
-      EXIT_CODE=$(aws ecs describe-tasks --region ${var.region} --cluster ${module.ecs_cluster.arn} --tasks "$TASK_ARN" --query 'tasks[0].containers[0].exitCode' --output text)
+      TASK_RESULT=$(aws ecs run-task --region ${var.region} --cluster ${local.ecs_cluster_name} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}" --query 'tasks[0].taskArn' --output text)
+      if [ -z "$TASK_RESULT" ] || [ "$TASK_RESULT" = "None" ]; then
+        aws ecs run-task --region ${var.region} --cluster ${local.ecs_cluster_name} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}"
+        exit 1
+      fi
+      aws ecs wait tasks-stopped --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT"
+      EXIT_CODE=$(aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query 'tasks[0].containers[0].exitCode' --output text)
       if [ "$EXIT_CODE" != "0" ]; then
-        aws ecs describe-tasks --region ${var.region} --cluster ${module.ecs_cluster.arn} --tasks "$TASK_ARN" --query 'tasks[0].containers[0].reason'
+        aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query '{container:tasks[0].containers[0].reason,task:tasks[0].stopReason}' --output text
         exit 1
       fi
     EOT
