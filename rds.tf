@@ -153,7 +153,7 @@ resource "aws_ecs_task_definition" "api_migrations" {
     essential  = true
     entryPoint = ["/bin/sh", "-c"]
     command = [
-      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/prisma-migrations.sql /tmp/prisma-migrations.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | sed 's/[?&]uselibpqcompat=true//; s/[?&]schema=public//') && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/prisma-migrations.sql"
+      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/prisma-migrations.sql /tmp/prisma-migrations.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | cut -d '?' -f 1) && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/prisma-migrations.sql"
     ]
     secrets = [{
       name      = "DATABASE_URL"
