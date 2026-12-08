@@ -88,20 +88,6 @@ data "aws_security_group" "cloudfront_vpc_origin" {
   depends_on = [module.cloudfront]
 }
 
-# Rule was added from the console; adopt it rather than create a duplicate
-import {
-  to = aws_vpc_security_group_ingress_rule.cloudfront_vpc_origin_all
-  id = "sgr-03bb9a5039133d09d"
-}
-
-resource "aws_vpc_security_group_ingress_rule" "cloudfront_vpc_origin_all" {
-  security_group_id = data.aws_security_group.cloudfront_vpc_origin.id
-  ip_protocol       = "tcp"
-  from_port         = 0
-  to_port           = 65535
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
 # The ALB security group must allow the CloudFront VPC origin SG itself: its traffic
 # is not matched by the VPC CIDR rule, so without this every request times out (504).
 # Lives here, not in module.alb, because the SG only exists once the VPC origin does.
