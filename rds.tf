@@ -2,6 +2,10 @@ data "aws_db_snapshot" "bmo_store" {
   db_snapshot_identifier = var.rds_snapshot_identifier
 }
 
+data "aws_secretsmanager_secret_version" "bmo_store_rds_credentials" {
+  secret_id = "bmo-store/RDS_CREDENTIALS"
+}
+
 resource "aws_db_subnet_group" "application" {
   name        = local.rds_subnet_group_name
   description = "Private subnets for the ${var.application} database"
@@ -65,6 +69,19 @@ resource "aws_secretsmanager_secret" "database_url" {
   description = "DATABASE_URL for the isolated ${var.application} database"
 
   tags = merge(var.common_tags, { Name = "${var.application}-store/DATABASE_URL" })
+}
+
+resource "aws_secretsmanager_secret_version" "database_url" {
+  secret_id = aws_secretsmanager_secret.database_url.id
+
+  secret_string = format(
+    "postgresql://%s:%s@%s:%d/%s?schema=public&sslmode=require&uselibpqcompat=true",
+    urlencode(jsondecode(data.aws_secretsmanager_secret_version.bmo_store_rds_credentials.secret_string)["username"]),
+    urlencode(jsondecode(data.aws_secretsmanager_secret_version.bmo_store_rds_credentials.secret_string)["password"]),
+    aws_db_instance.application.address,
+    aws_db_instance.application.port,
+    aws_db_instance.application.db_name
+  )
 }
 
 resource "aws_iam_role_policy" "api_database_url" {
