@@ -72,5 +72,6 @@ VALUES
     (MD5('20261031120000_store_job_roles'), MD5('20261031120000_store_job_roles'), NOW(), '20261031120000_store_job_roles', NOW(), 1),
     (MD5('20261104161906_submission_audience_unset'), MD5('20261104161906_submission_audience_unset'), NOW(), '20261104161906_submission_audience_unset', NOW(), 1),
     (MD5('20261105120000_oidc_editor_return'), MD5('20261105120000_oidc_editor_return'), NOW(), '20261105120000_oidc_editor_return', NOW(), 1),
-    (MD5('20261110120000_team_names_ignore_case'), MD5('20261110120000_team_names_ignore_case'), NOW(), '20261110120000_team_names_ignore_case', NOW(), 1)
+    (MD5('20261110120000_team_names_ignore_case'), MD5('20261110120000_team_names_ignore_case'), NOW(), '20261110120000_team_names_ignore_case', NOW(), 1),
+    (MD5('20261120120000_baseline'), '1a28e48446c4f44d1b93184b004e5c558c1f27dbb47628490ce1bdadd6b5aa42', NOW(), '20261120120000_baseline', NOW(), 1)
 ON CONFLICT ("id") DO NOTHING;
