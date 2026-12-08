@@ -19,6 +19,16 @@ resource "aws_s3_object" "migration_sql" {
   tags = merge(var.common_tags, { Name = "database migration SQL" })
 }
 
+resource "aws_s3_object" "prisma_migrations_sql" {
+  bucket       = aws_s3_bucket.db_migrations.id
+  key          = "prisma-migrations.sql"
+  source       = "${path.module}/prisma-migrations.sql"
+  content_type = "application/sql"
+  etag         = filemd5("${path.module}/prisma-migrations.sql")
+
+  tags = merge(var.common_tags, { Name = "Prisma migration ledger" })
+}
+
 resource "aws_db_subnet_group" "application" {
   name        = local.rds_subnet_group_name
   description = "Private subnets for the ${var.application} database"
@@ -123,7 +133,7 @@ resource "aws_iam_role_policy" "api_migrations_s3" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["s3:GetObject"]
-      Resource = "${aws_s3_bucket.db_migrations.arn}/migration.sql"
+      Resource = "${aws_s3_bucket.db_migrations.arn}/*"
     }]
   })
 }
@@ -143,7 +153,7 @@ resource "aws_ecs_task_definition" "api_migrations" {
     essential  = true
     entryPoint = ["/bin/sh", "-c"]
     command = [
-      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/migration.sql /tmp/migration.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | sed 's/[?&]uselibpqcompat=true//; s/[?&]schema=public//') && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/migration.sql"
+      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/prisma-migrations.sql /tmp/prisma-migrations.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | sed 's/[?&]uselibpqcompat=true//; s/[?&]schema=public//') && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/prisma-migrations.sql"
     ]
     secrets = [{
       name      = "DATABASE_URL"
@@ -164,6 +174,7 @@ resource "aws_ecs_task_definition" "api_migrations" {
   depends_on = [
     aws_secretsmanager_secret_version.database_url,
     aws_s3_object.migration_sql,
+    aws_s3_object.prisma_migrations_sql,
     aws_iam_role_policy.api_migrations_s3
   ]
 }
