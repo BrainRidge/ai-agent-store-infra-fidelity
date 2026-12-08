@@ -99,7 +99,7 @@ variable "vpc_cidr" {
 variable "rds_snapshot_identifier" {
   description = "Pinned automated snapshot of bmo-store-db to restore for the isolated application database"
   type        = string
-  default     = "rds:bmo-store-db-2026-11-17-05-30"
+  default     = "rds:bmo-store-db-2026-12-08-05-30"
 }
 
 variable "rds_instance_class" {
