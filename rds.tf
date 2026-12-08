@@ -177,15 +177,29 @@ resource "terraform_data" "run_api_migrations" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      TASK_RESULT=$(aws ecs run-task --region ${var.region} --cluster ${local.ecs_cluster_name} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}" --query 'tasks[0].taskArn' --output text)
-      if [ -z "$TASK_RESULT" ] || [ "$TASK_RESULT" = "None" ]; then
-        aws ecs run-task --region ${var.region} --cluster ${local.ecs_cluster_name} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}"
+      set -e
+
+      RUN_OUTPUT=$(aws ecs run-task --region ${var.region} --cluster ${local.ecs_cluster_name} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}" --output json)
+      TASK_RESULT=$(printf '%s' "$RUN_OUTPUT" | grep -o 'arn:aws:ecs:[^"]*task/[^"]*' | head -n 1)
+
+      if [ -z "$TASK_RESULT" ]; then
+        printf '%s\n' "$RUN_OUTPUT"
         exit 1
       fi
-      aws ecs wait tasks-stopped --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT"
-      EXIT_CODE=$(aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query 'tasks[0].containers[0].exitCode' --output text)
+
+      aws ecs wait tasks-stopped --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" || true
+
+      EXIT_CODE=""
+      for _ in $(seq 1 30); do
+        EXIT_CODE=$(aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query 'tasks[0].containers[0].exitCode' --output text 2>/dev/null)
+        if [ "$EXIT_CODE" != "None" ] && [ -n "$EXIT_CODE" ]; then
+          break
+        fi
+        sleep 10
+      done
+
       if [ "$EXIT_CODE" != "0" ]; then
-        aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query '{container:tasks[0].containers[0].reason,task:tasks[0].stopReason}' --output text
+        aws ecs describe-tasks --region ${var.region} --cluster ${local.ecs_cluster_name} --tasks "$TASK_RESULT" --query '{container:tasks[0].containers[0].reason,task:tasks[0].stopReason,failures:failures}' --output text
         exit 1
       fi
     EOT
