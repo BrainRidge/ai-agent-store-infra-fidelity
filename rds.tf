@@ -91,7 +91,7 @@ resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id = aws_secretsmanager_secret.database_url.id
 
   secret_string = format(
-    "postgresql://%s:%s@%s:%d/%s?schema=public&sslmode=require&uselibpqcompat=true",
+    "postgresql://%s:%s@%s:%d/%s?sslmode=require",
     urlencode(aws_db_instance.application.username),
     urlencode(random_password.rds_master.result),
     aws_db_instance.application.address,
