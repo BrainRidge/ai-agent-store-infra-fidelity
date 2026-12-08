@@ -54,7 +54,7 @@ module "ecs_service_api" {
     (local.container_name_api) = {
       essential = true
       #image     = "${module.ecr_api_be.repository_url}:${var.api_image_tag}"
-      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:407etr-2e5c5a4d48f3890d03f7cfd7a4ad7e2e34c8ac1d"
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-0e0377e5d66f033a02f239fd3ee970ad12b3e7a4"
 
       port_mappings = [
         {
@@ -205,7 +205,7 @@ module "ecs_service_web" {
     (local.container_name_web) = {
       essential = true
       #image     = "${module.ecr_fe.repository_url}:${var.web_image_tag}"
-      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:407etr-2e5c5a4d48f3890d03f7cfd7a4ad7e2e34c8ac1d"
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:fidelity-0e0377e5d66f033a02f239fd3ee970ad12b3e7a4"
 
       port_mappings = [
         {
