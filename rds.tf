@@ -69,7 +69,7 @@ resource "aws_db_instance" "application" {
   auto_minor_version_upgrade = true
   apply_immediately          = true
   backup_retention_period    = 7
-  deletion_protection        = true
+  deletion_protection        = false
   skip_final_snapshot        = false
   final_snapshot_identifier  = "${local.rds_identifier}-final"
   copy_tags_to_snapshot      = true
@@ -78,9 +78,6 @@ resource "aws_db_instance" "application" {
     Name = local.rds_identifier
   })
 
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 resource "aws_secretsmanager_secret" "database_url" {
