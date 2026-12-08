@@ -40,6 +40,7 @@ module "ecs_service_api" {
   }
 
   desired_count          = var.api_desired_count
+  force_new_deployment   = true
   enable_autoscaling     = false
   enable_execute_command = false # bmo-store-api-task has no ssmmessages permissions
 

@@ -91,7 +91,7 @@ resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id = aws_secretsmanager_secret.database_url.id
 
   secret_string = format(
-    "postgresql://%s:%s@%s:%d/%s?sslmode=require&sslaccept=accept_invalid_certs&schema=public",
+    "postgresql://%s:%s@%s:%d/%s?schema=public&sslmode=require&uselibpqcompat=true",
     urlencode(aws_db_instance.application.username),
     urlencode(random_password.rds_master.result),
     aws_db_instance.application.address,
@@ -143,7 +143,7 @@ resource "aws_ecs_task_definition" "api_migrations" {
     essential  = true
     entryPoint = ["/bin/sh", "-c"]
     command = [
-      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/migration.sql /tmp/migration.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | sed 's/[?&]sslaccept=accept_invalid_certs//; s/[?&]schema=public//') && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/migration.sql"
+      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/migration.sql /tmp/migration.sql && PSQL_URL=$(printf '%s' \"$DATABASE_URL\" | sed 's/[?&]uselibpqcompat=true//; s/[?&]schema=public//') && psql \"$PSQL_URL\" -v ON_ERROR_STOP=1 -f /tmp/migration.sql"
     ]
     secrets = [{
       name      = "DATABASE_URL"
