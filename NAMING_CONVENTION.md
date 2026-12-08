@@ -19,8 +19,8 @@ This document defines the naming convention for resources deployed by this Terra
 |---|---|---|
 | `application` | `fidelity` | Application identifier |
 | `env` | `dev`, `test`, `prod` | Deployment environment |
-| `region` | `us-east-1` | AWS region |
-| `region_short_name` | `ue` | Short region identifier |
+| `region` | `ca-central-1` | AWS region |
+| `region_short_name` | `cc1` | Short region identifier |
 
 Use these names in Terraform expressions:
 
