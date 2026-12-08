@@ -10,10 +10,9 @@ module "alb" {
   name               = local.alb_name
   load_balancer_type = "application"
   internal           = true
-cfgt v c vcewsd xx 
-  vpc_id       = module.vpc.vpc_id
-  subnets      = module.vpc.database_subnets
-  idle_timeout = var.alb_idle_timeout
+  vpc_id             = module.vpc.vpc_id
+  subnets            = module.vpc.database_subnets
+  idle_timeout       = var.alb_idle_timeout
 
   enable_deletion_protection = false
 
