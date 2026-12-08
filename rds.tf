@@ -1,9 +1,22 @@
-data "aws_db_snapshot" "bmo_store" {
-  db_snapshot_identifier = var.rds_snapshot_identifier
+resource "random_password" "rds_master" {
+  length  = 32
+  special = false
 }
 
-data "aws_secretsmanager_secret_version" "bmo_store_rds_credentials" {
-  secret_id = "bmo-store/RDS_CREDENTIALS"
+resource "aws_s3_bucket" "db_migrations" {
+  bucket = "${var.application}-db-migrations-${data.aws_caller_identity.current.account_id}-${var.region_short_name}"
+
+  tags = merge(var.common_tags, { Name = "${var.application}-db-migrations" })
+}
+
+resource "aws_s3_object" "migration_sql" {
+  bucket       = aws_s3_bucket.db_migrations.id
+  key          = "migration.sql"
+  source       = "${path.module}/migration.sql"
+  content_type = "application/sql"
+  etag         = filemd5("${path.module}/migration.sql")
+
+  tags = merge(var.common_tags, { Name = "database migration SQL" })
 }
 
 resource "aws_db_subnet_group" "application" {
@@ -39,8 +52,15 @@ resource "aws_security_group" "database" {
 
 resource "aws_db_instance" "application" {
   identifier                 = local.rds_identifier
-  snapshot_identifier        = data.aws_db_snapshot.bmo_store.db_snapshot_identifier
+  engine                     = "postgres"
+  engine_version             = "16"
   instance_class             = var.rds_instance_class
+  allocated_storage          = 20
+  max_allocated_storage      = 100
+  storage_type               = "gp3"
+  db_name                    = "fidelity_store"
+  username                   = "storeadmin"
+  password                   = random_password.rds_master.result
   db_subnet_group_name       = aws_db_subnet_group.application.name
   vpc_security_group_ids     = [aws_security_group.database.id]
   publicly_accessible        = false
@@ -55,8 +75,7 @@ resource "aws_db_instance" "application" {
   copy_tags_to_snapshot      = true
 
   tags = merge(var.common_tags, {
-    Name   = local.rds_identifier
-    Source = "bmo-store-db"
+    Name = local.rds_identifier
   })
 
   lifecycle {
@@ -76,8 +95,8 @@ resource "aws_secretsmanager_secret_version" "database_url" {
 
   secret_string = format(
     "postgresql://%s:%s@%s:%d/%s?schema=public&sslmode=require&uselibpqcompat=true",
-    urlencode(jsondecode(data.aws_secretsmanager_secret_version.bmo_store_rds_credentials.secret_string)["username"]),
-    urlencode(jsondecode(data.aws_secretsmanager_secret_version.bmo_store_rds_credentials.secret_string)["password"]),
+    urlencode(aws_db_instance.application.username),
+    urlencode(random_password.rds_master.result),
     aws_db_instance.application.address,
     aws_db_instance.application.port,
     aws_db_instance.application.db_name
@@ -98,6 +117,20 @@ resource "aws_iam_role_policy" "api_database_url" {
   })
 }
 
+resource "aws_iam_role_policy" "api_migrations_s3" {
+  name = "${var.application}-api-migrations-s3"
+  role = element(split("/", var.api_tasks_iam_role_arn), length(split("/", var.api_tasks_iam_role_arn)) - 1)
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = "${aws_s3_bucket.db_migrations.arn}/migration.sql"
+    }]
+  })
+}
+
 resource "aws_ecs_task_definition" "api_migrations" {
   family                   = "${local.ecs_service_name_api}-migrations"
   network_mode             = "awsvpc"
@@ -108,10 +141,13 @@ resource "aws_ecs_task_definition" "api_migrations" {
   task_role_arn            = var.api_tasks_iam_role_arn
 
   container_definitions = jsonencode([{
-    name      = "api-migrations"
-    image     = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:407etr-2e5c5a4d48f3890d03f7cfd7a4ad7e2e34c8ac1d"
-    essential = true
-    command   = ["sh", "-c", "cd apps/api && ../../node_modules/.bin/prisma migrate deploy"]
+    name       = "api-migrations"
+    image      = "public.ecr.aws/docker/library/postgres:16-alpine"
+    essential  = true
+    entryPoint = ["/bin/sh", "-c"]
+    command = [
+      "apk add --no-cache aws-cli && aws s3 cp s3://${aws_s3_bucket.db_migrations.id}/migration.sql /tmp/migration.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f /tmp/migration.sql"
+    ]
     secrets = [{
       name      = "DATABASE_URL"
       valueFrom = aws_secretsmanager_secret.database_url.arn
@@ -127,6 +163,34 @@ resource "aws_ecs_task_definition" "api_migrations" {
   }])
 
   tags = merge(var.common_tags, { Name = "${local.ecs_service_name_api}-migrations" })
+
+  depends_on = [
+    aws_secretsmanager_secret_version.database_url,
+    aws_s3_object.migration_sql,
+    aws_iam_role_policy.api_migrations_s3
+  ]
+}
+
+resource "terraform_data" "run_api_migrations" {
+  triggers_replace = [
+    aws_db_instance.application.id,
+    aws_s3_object.migration_sql.etag,
+    aws_secretsmanager_secret_version.database_url.version_id
+  ]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      TASK_ARN=$(aws ecs run-task --region ${var.region} --cluster ${module.ecs_cluster.arn} --task-definition ${aws_ecs_task_definition.api_migrations.arn} --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[${join(",", module.vpc.private_subnets)}],securityGroups=[${module.ecs_service_api.security_group_id}],assignPublicIp=DISABLED}" --query 'tasks[0].taskArn' --output text)
+      aws ecs wait tasks-stopped --region ${var.region} --tasks "$TASK_ARN"
+      EXIT_CODE=$(aws ecs describe-tasks --region ${var.region} --cluster ${module.ecs_cluster.arn} --tasks "$TASK_ARN" --query 'tasks[0].containers[0].exitCode' --output text)
+      if [ "$EXIT_CODE" != "0" ]; then
+        aws ecs describe-tasks --region ${var.region} --cluster ${module.ecs_cluster.arn} --tasks "$TASK_ARN" --query 'tasks[0].containers[0].reason'
+        exit 1
+      fi
+    EOT
+  }
+
+  depends_on = [aws_ecs_task_definition.api_migrations]
 }
 
 output "application_database_endpoint" {
