@@ -426,7 +426,7 @@ variable "api_desired_count" {
 variable "observability_enabled" {
   description = "Whether to deploy the OpenTelemetry Collector and API gateway settings"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "collector_desired_count" {
