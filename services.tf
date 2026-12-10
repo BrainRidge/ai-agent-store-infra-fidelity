@@ -124,7 +124,7 @@ module "ecs_service_api" {
           "name" : "ADMIN_EMAILS",
           "value" : "sarabjeet.singh@brainridgeconsulting.com"
         }
-      ]
+      ],
 
       secrets = [
         {
@@ -268,7 +268,7 @@ module "ecs_service_collector" {
         }
       ]
 
-      environment = []
+      environment = [],
 
       secrets = [
         {
