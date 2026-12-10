@@ -423,6 +423,61 @@ variable "api_desired_count" {
   default     = 1
 }
 
+variable "observability_enabled" {
+  description = "Whether to deploy the OpenTelemetry Collector and API gateway settings"
+  type        = bool
+  default     = false
+}
+
+variable "collector_desired_count" {
+  description = "Number of Collector tasks to run"
+  type        = number
+  default     = 1
+}
+
+variable "collector_task_cpu" {
+  description = "CPU units for the Collector task"
+  type        = number
+  default     = 512
+}
+
+variable "collector_task_memory" {
+  description = "Memory (MiB) for the Collector task"
+  type        = number
+  default     = 1024
+}
+
+variable "collector_image_uri" {
+  description = "Full ECR image URI for the OpenTelemetry Collector"
+  type        = string
+  default     = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-collector:latest"
+}
+
+variable "langsmith_api_key" {
+  description = "LangSmith API key; leave empty to disable the LangSmith Collector pipeline"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langsmith_endpoint" {
+  description = "LangSmith API endpoint"
+  type        = string
+  default     = "https://api.smith.langchain.com/api/v1"
+}
+
+variable "langsmith_project" {
+  description = "LangSmith project for usage telemetry"
+  type        = string
+  default     = "agent-store"
+}
+
+variable "telemetry_postgres" {
+  description = "Whether the Collector should send usage traces to the API for PostgreSQL storage"
+  type        = bool
+  default     = false
+}
+
 # Web (407etr-ai-store-web)
 
 # variable "web_image_tag" {

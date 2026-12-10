@@ -1,7 +1,25 @@
 ################################################################################
-# Secrets Manager - API runtime secrets (JSON). DATABASE_URL points at the scotia
+# Secrets Manager - API runtime secrets (JSON). DATABASE_URL points
 # database; the DEMO_* tokens are still read from the bmo-store secrets for now.
 ################################################################################
+
+resource "random_password" "gateway_upstream_token" {
+  length  = 64
+  special = false
+}
+
+resource "random_password" "ingest_token" {
+  length  = 64
+  special = false
+}
+
+resource "aws_service_discovery_private_dns_namespace" "ecs" {
+  name        = local.ecs_service_namespace_name
+  description = "ECS Service Connect namespace for ${var.application}"
+  vpc         = module.vpc.vpc_id
+
+  tags = merge(var.common_tags, { name = local.ecs_service_namespace_name })
+}
 
 module "secrets_manager_api" {
   source = "git::ssh://git@github.com/BrainRidge/br-terraform-aws-modules.git//secrets-manager?ref=v1.0.0"
@@ -22,7 +40,7 @@ module "secrets_manager_api" {
 } */
 
 ################################################################################
-# API Service (scotia-ai-store-api)
+# API Service (ai-store-api)
 ################################################################################
 
 module "ecs_service_api" {
@@ -44,6 +62,11 @@ module "ecs_service_api" {
   enable_autoscaling     = false
   enable_execute_command = false # bmo-store-api-task has no ssmmessages permissions
 
+  service_connect_configuration = {
+    namespace = aws_service_discovery_private_dns_namespace.ecs.arn
+    enabled   = true
+  }
+
   # Reuse the existing bmo-store-api IAM roles instead of creating new ones
   create_task_exec_iam_role = false
   task_exec_iam_role_arn    = var.api_task_exec_iam_role_arn
@@ -54,7 +77,7 @@ module "ecs_service_api" {
     (local.container_name_api) = {
       essential = true
       #image     = "${module.ecr_api_be.repository_url}:${var.api_image_tag}"
-      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-0e0377e5d66f033a02f239fd3ee970ad12b3e7a4"
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
 
       port_mappings = [
         {
@@ -64,7 +87,7 @@ module "ecs_service_api" {
         }
       ]
 
-      environment = [
+      environment = concat([
         {
           "name" : "AUTH_MODE",
           "value" : "shared-token"
@@ -123,7 +146,6 @@ module "ecs_service_api" {
       readonly_root_filesystem = false
       user                     = null # use the image's USER
 
-      # Scotia's own log group (write access granted to the bmo execution role below)
       cloudwatch_log_group_name              = local.cloudwatch_log_group_name_api
       cloudwatch_log_group_retention_in_days = var.cloudwatch_log_group_retention_in_days
       log_configuration = {
@@ -173,8 +195,160 @@ module "ecs_service_api" {
   depends_on = [module.alb]
 }
 
+resource "aws_iam_role_policy" "api_observability" {
+  count = var.observability_enabled ? 1 : 0
+
+  name = "${var.application}-api-observability"
+  role = element(split("/", var.api_task_exec_iam_role_arn), length(split("/", var.api_task_exec_iam_role_arn)) - 1)
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+        Resource = [
+          aws_secretsmanager_secret.gateway_upstream_token.arn,
+          aws_secretsmanager_secret.ingest_token.arn,
+          aws_secretsmanager_secret.langsmith_api_key.arn
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:${local.cloudwatch_log_group_name_collector}:*"
+      }
+    ])
+  })
+}
+
 ################################################################################
-# Web Service (scotia-ai-store-web)
+# OpenTelemetry Collector Service
+################################################################################
+
+module "ecs_service_collector" {
+  source = "git::ssh://git@github.com/BrainRidge/br-terraform-aws-modules.git//service?ref=v1.0.0"
+
+  name        = local.ecs_service_name_collector
+  family      = local.ecs_service_name_collector
+  cluster_arn = module.ecs_cluster.arn
+
+  cpu    = var.collector_task_cpu
+  memory = var.collector_task_memory
+  runtime_platform = {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "X86_64"
+  }
+
+  desired_count          = var.observability_enabled ? var.collector_desired_count : 0
+  force_new_deployment   = true
+  enable_autoscaling     = false
+  enable_execute_command = false
+
+  create_task_exec_iam_role = false
+  task_exec_iam_role_arn    = var.api_task_exec_iam_role_arn
+  create_tasks_iam_role     = false
+  tasks_iam_role_arn        = var.api_tasks_iam_role_arn
+
+  container_definitions = {
+    (local.container_name_collector) = {
+      essential = true
+      image     = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-collector:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
+
+      port_mappings = [
+        {
+          containerPort = 4318
+          hostPort      = 4318
+          protocol      = "tcp"
+        },
+        {
+          containerPort = 13133
+          hostPort      = 13133
+          protocol      = "tcp"
+        }
+      ]
+
+      environment = []
+
+      secrets = [
+        {
+          "name" : "OIDC_CLIENT_SECRET",
+          "valueFrom" : "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:OIDC_CLIENT_SECRET::"
+        },
+        {
+          "name" : "LANGSMITH_API_KEY",
+          "valueFrom" : "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:LANGSMITH_API_KEY::"
+        }
+      ]
+
+      stop_timeout             = 30
+      readonly_root_filesystem = false
+      user                     = null
+
+      cloudwatch_log_group_name              = local.cloudwatch_log_group_name_collector
+      cloudwatch_log_group_retention_in_days = var.cloudwatch_log_group_retention_in_days
+      log_configuration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = local.cloudwatch_log_group_name_collector
+          awslogs-region        = var.region
+          awslogs-stream-prefix = local.container_name_collector
+        }
+      }
+    }
+  }
+
+  subnet_ids = module.vpc.private_subnets
+
+  security_group_name = "${local.ecs_service_name_collector}-sg"
+  security_group_rules = {
+    api_ingress = {
+      type                     = "ingress"
+      from_port                = 4318
+      to_port                  = 4318
+      protocol                 = "tcp"
+      description              = "OTLP HTTP traffic from the API"
+      source_security_group_id = module.ecs_service_api.security_group_id
+    }
+    health_ingress = {
+      type                     = "ingress"
+      from_port                = 13133
+      to_port                  = 13133
+      protocol                 = "tcp"
+      description              = "Collector health from the API"
+      source_security_group_id = module.ecs_service_api.security_group_id
+    }
+    egress_all = {
+      type        = "egress"
+      from_port   = 0
+      to_port     = 0
+      protocol    = "-1"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
+  service_connect_configuration = {
+    namespace = aws_service_discovery_private_dns_namespace.ecs.arn
+    service = {
+      client_alias = {
+        port     = 4318
+        dns_name = "collector"
+      }
+      port_name      = local.container_name_collector
+      discovery_name = "collector"
+    }
+  }
+
+  tags = merge(var.common_tags, { name = local.ecs_service_name_collector })
+
+  depends_on = [
+    aws_iam_role_policy.api_observability,
+    module.ecs_service_api
+  ]
+}
+
+################################################################################
+# Web Service (ai-store-web)
 ################################################################################
 
 module "ecs_service_web" {
@@ -205,7 +379,7 @@ module "ecs_service_web" {
     (local.container_name_web) = {
       essential = true
       #image     = "${module.ecr_fe.repository_url}:${var.web_image_tag}"
-      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:fidelity-0e0377e5d66f033a02f239fd3ee970ad12b3e7a4"
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
 
       port_mappings = [
         {
@@ -220,7 +394,6 @@ module "ecs_service_web" {
       readonly_root_filesystem = false
       user                     = null # use the image's USER
 
-      # Scotia's own log group (write access granted to the bmo execution role below)
       cloudwatch_log_group_name              = local.cloudwatch_log_group_name_web
       cloudwatch_log_group_retention_in_days = var.cloudwatch_log_group_retention_in_days
       log_configuration = {
@@ -269,45 +442,3 @@ module "ecs_service_web" {
   # Target group must be attached to the ALB listener before the service registers tasks
   depends_on = [module.alb]
 }
-
-################################################################################
-# Temporary: the bmo-store execution roles only allow bmo's log groups and secrets.
-# Grant them the scotia log groups and the scotia API secret. Remove once scotia has its own roles.
-################################################################################
-
-/* resource "aws_iam_role_policy" "bmo_exec_scotia_logs" {
-  for_each = {
-    api = { role_arn = var.api_task_exec_iam_role_arn, log_group = local.cloudwatch_log_group_name_api }
-    web = { role_arn = var.web_task_exec_iam_role_arn, log_group = local.cloudwatch_log_group_name_web }
-  }
-
-  name = "${var.application}-store-${each.key}-logs-${var.env}-${var.region_short_name}"
-  role = element(split("/", each.value.role_arn), length(split("/", each.value.role_arn)) - 1)
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:${each.value.log_group}:*"
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "bmo_exec_scotia_secret" {
-  name = "${var.application}-store-api-secret-${var.env}-${var.region_short_name}"
-  role = element(split("/", var.api_task_exec_iam_role_arn), length(split("/", var.api_task_exec_iam_role_arn)) - 1)
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-        Resource = module.secrets_manager_api.secret_arn
-      }
-    ]
-  })
-} */
