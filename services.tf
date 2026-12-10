@@ -87,7 +87,7 @@ module "ecs_service_api" {
         }
       ]
 
-      environment = concat([
+      environment = [
         {
           "name" : "AUTH_MODE",
           "value" : "shared-token"
@@ -124,7 +124,7 @@ module "ecs_service_api" {
           "name" : "ADMIN_EMAILS",
           "value" : "sarabjeet.singh@brainridgeconsulting.com"
         }
-      ],
+      ]
 
       secrets = [
         {
@@ -205,12 +205,10 @@ resource "aws_iam_role_policy" "api_observability" {
     Version = "2012-10-17"
     Statement = concat([
       {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+        Effect = "Allow"
+        Action = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
         Resource = [
-          aws_secretsmanager_secret.gateway_upstream_token.arn,
-          aws_secretsmanager_secret.ingest_token.arn,
-          aws_secretsmanager_secret.langsmith_api_key.arn
+          "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI"
         ]
       },
       {
