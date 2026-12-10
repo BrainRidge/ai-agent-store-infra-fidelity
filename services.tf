@@ -255,6 +255,7 @@ module "ecs_service_collector" {
 
       port_mappings = [
         {
+          name          = "collector"
           containerPort = 4318
           hostPort      = 4318
           protocol      = "tcp"
