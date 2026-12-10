@@ -224,6 +224,60 @@ resource "aws_iam_role_policy" "api_observability" {
 # OpenTelemetry Collector Service
 ################################################################################
 
+resource "aws_ecs_task_definition" "collector" {
+  family                   = local.ecs_service_name_collector
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = var.collector_task_cpu
+  memory                   = var.collector_task_memory
+  execution_role_arn       = var.api_task_exec_iam_role_arn
+  task_role_arn            = var.api_tasks_iam_role_arn
+
+  container_definitions = jsonencode([{
+    name      = "collector"
+    image     = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-collector:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
+    essential = true
+
+    portMappings = [
+      {
+        name          = "collector"
+        containerPort = var.collector_otlp_port
+        hostPort      = var.collector_otlp_port
+        protocol      = "tcp"
+      },
+      {
+        containerPort = var.collector_health_port
+        hostPort      = var.collector_health_port
+        protocol      = "tcp"
+      }
+    ]
+
+    secrets = [
+      {
+        name      = "OIDC_CLIENT_SECRET"
+        valueFrom = "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:OIDC_CLIENT_SECRET::"
+      },
+      {
+        name      = "LANGSMITH_API_KEY"
+        valueFrom = "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:LANGSMITH_API_KEY::"
+      }
+    ]
+
+    stopTimeout = 30
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = local.cloudwatch_log_group_name_collector
+        awslogs-region        = var.region
+        awslogs-stream-prefix = local.container_name_collector
+      }
+    }
+  }])
+
+  tags = merge(var.common_tags, { name = local.ecs_service_name_collector })
+}
+
 module "ecs_service_collector" {
   source = "git::ssh://git@github.com/BrainRidge/br-terraform-aws-modules.git//service?ref=v1.0.0"
 
@@ -239,6 +293,8 @@ module "ecs_service_collector" {
   }
 
   desired_count          = var.observability_enabled ? var.collector_desired_count : 0
+  create_task_definition = false
+  task_definition_arn    = aws_ecs_task_definition.collector.arn
   force_new_deployment   = true
   enable_autoscaling     = false
   enable_execute_command = false
@@ -248,71 +304,22 @@ module "ecs_service_collector" {
   create_tasks_iam_role     = false
   tasks_iam_role_arn        = var.api_tasks_iam_role_arn
 
-  container_definitions = {
-    (local.container_name_collector) = {
-      essential = true
-      image     = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-collector:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
-
-      port_mappings = [
-        {
-          name          = "collector"
-          containerPort = 4318
-          hostPort      = 4318
-          protocol      = "tcp"
-        },
-        {
-          containerPort = 13133
-          hostPort      = 13133
-          protocol      = "tcp"
-        }
-      ]
-
-      environment = [],
-
-      secrets = [
-        {
-          "name" : "OIDC_CLIENT_SECRET",
-          "valueFrom" : "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:OIDC_CLIENT_SECRET::"
-        },
-        {
-          "name" : "LANGSMITH_API_KEY",
-          "valueFrom" : "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI:LANGSMITH_API_KEY::"
-        }
-      ]
-
-      stop_timeout             = 30
-      readonly_root_filesystem = false
-      user                     = null
-
-      cloudwatch_log_group_name              = local.cloudwatch_log_group_name_collector
-      cloudwatch_log_group_retention_in_days = var.cloudwatch_log_group_retention_in_days
-      log_configuration = {
-        logDriver = "awslogs"
-        options = {
-          awslogs-group         = local.cloudwatch_log_group_name_collector
-          awslogs-region        = var.region
-          awslogs-stream-prefix = local.container_name_collector
-        }
-      }
-    }
-  }
-
   subnet_ids = module.vpc.private_subnets
 
   security_group_name = "${local.ecs_service_name_collector}-sg"
   security_group_rules = {
     api_ingress = {
       type                     = "ingress"
-      from_port                = 4318
-      to_port                  = 4318
+      from_port                = var.collector_otlp_port
+      to_port                  = var.collector_otlp_port
       protocol                 = "tcp"
       description              = "OTLP HTTP traffic from the API"
       source_security_group_id = module.ecs_service_api.security_group_id
     }
     health_ingress = {
       type                     = "ingress"
-      from_port                = 13133
-      to_port                  = 13133
+      from_port                = var.collector_health_port
+      to_port                  = var.collector_health_port
       protocol                 = "tcp"
       description              = "Collector health from the API"
       source_security_group_id = module.ecs_service_api.security_group_id

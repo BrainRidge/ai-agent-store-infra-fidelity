@@ -447,6 +447,18 @@ variable "collector_task_memory" {
   default     = 1024
 }
 
+variable "collector_otlp_port" {
+  description = "OTLP HTTP port exposed by the Collector"
+  type        = number
+  default     = 4318
+}
+
+variable "collector_health_port" {
+  description = "Health endpoint port exposed by the Collector"
+  type        = number
+  default     = 13133
+}
+
 variable "collector_image_uri" {
   description = "Full ECR image URI for the OpenTelemetry Collector"
   type        = string
