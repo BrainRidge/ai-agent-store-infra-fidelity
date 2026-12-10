@@ -473,15 +473,15 @@ variable "langsmith_api_key" {
 }
 
 variable "langsmith_endpoint" {
-  description = "LangSmith API endpoint"
+  description = "LangSmith API endpoint: https://api.smith.langchain.com for LangSmith's cloud, https://<host>/api/v1 for a self-hosted one"
   type        = string
-  default     = "https://api.smith.langchain.com/api/v1"
+  default     = "https://api.smith.langchain.com"
 }
 
 variable "langsmith_project" {
   description = "LangSmith project for usage telemetry"
   type        = string
-  default     = "agent-store"
+  default     = "agent-store-e2e-20261125"
 }
 
 variable "telemetry_postgres" {
