@@ -276,6 +276,15 @@ resource "aws_ecs_task_definition" "collector" {
   }])
 
   tags = merge(var.common_tags, { name = local.ecs_service_name_collector })
+
+  depends_on = [aws_cloudwatch_log_group.collector]
+}
+
+resource "aws_cloudwatch_log_group" "collector" {
+  name              = local.cloudwatch_log_group_name_collector
+  retention_in_days = var.cloudwatch_log_group_retention_in_days
+
+  tags = merge(var.common_tags, { name = local.cloudwatch_log_group_name_collector })
 }
 
 module "ecs_service_collector" {
