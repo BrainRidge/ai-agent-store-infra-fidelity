@@ -6,11 +6,21 @@ CREATE TABLE IF NOT EXISTS public."_prisma_migrations" (
     "logs" TEXT,
     "rolled_back_at" TIMESTAMPTZ,
     "started_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    "applied_steps" INTEGER NOT NULL DEFAULT 0
+    "applied_steps_count" INTEGER NOT NULL DEFAULT 1
 );
 
+ALTER TABLE public."_prisma_migrations"
+    ADD COLUMN IF NOT EXISTS "applied_steps_count" INTEGER;
+
+ALTER TABLE public."_prisma_migrations"
+    ALTER COLUMN "applied_steps_count" SET DEFAULT 1;
+
+UPDATE public."_prisma_migrations"
+SET "applied_steps_count" = 1
+WHERE "applied_steps_count" IS NULL;
+
 INSERT INTO public."_prisma_migrations"
-    ("id", "checksum", "finished_at", "migration_name", "started_at", "applied_steps")
+    ("id", "checksum", "finished_at", "migration_name", "started_at", "applied_steps_count")
 VALUES
     (MD5('20260820203531_init'), MD5('20260820203531_init'), NOW(), '20260820203531_init', NOW(), 1),
     (MD5('20260821203013_catalog_item_slug_is_identity'), MD5('20260821203013_catalog_item_slug_is_identity'), NOW(), '20260821203013_catalog_item_slug_is_identity', NOW(), 1),

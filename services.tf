@@ -33,7 +33,7 @@ locals {
   otel_collector_secret_arn = "arn:aws:secretsmanager:us-east-1:326730685162:secret:fidelity-store/otel-collector-FHt8SI"
 
   # The API image, in one place: the API service runs it and the migration task below runs its migrations first.
-  api_image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
+  api_image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-70b47a0fd4ebd6797451177e14816132494b7869"
 }
 
 resource "aws_service_discovery_private_dns_namespace" "ecs" {
@@ -100,7 +100,7 @@ module "ecs_service_api" {
     (local.container_name_api) = {
       essential = true
       #image     = "${module.ecr_api_be.repository_url}:${var.api_image_tag}"
-      image = local.api_image
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-api:fidelity-70b47a0fd4ebd6797451177e14816132494b7869"
 
       port_mappings = [
         {
@@ -476,7 +476,7 @@ module "ecs_service_web" {
     (local.container_name_web) = {
       essential = true
       #image     = "${module.ecr_fe.repository_url}:${var.web_image_tag}"
-      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:fidelity-1689a31694890d6b84a81774185a4cd79c786ef1"
+      image = "326730685162.dkr.ecr.us-east-1.amazonaws.com/brainridge-store-web:fidelity-70b47a0fd4ebd6797451177e14816132494b7869"
 
       port_mappings = [
         {
